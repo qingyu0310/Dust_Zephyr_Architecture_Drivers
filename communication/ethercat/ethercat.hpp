@@ -163,6 +163,7 @@ public:
 				EcatPhy* phy = phys_[port];
 
 				if (phy == nullptr) {
+					link_up_[port] = false;
 					continue;
 				}
 
@@ -171,8 +172,10 @@ public:
 				if (phy->LinkUp(*esc_, up)) {
 					esc_->SetLinkState(port, up);
 				} else {
+					up = false;
 					esc_->SetLinkState(port, false);
 				}
+				link_up_[port] = up;
 			}
 			next_link_poll_ = now + kLinkPollMs;
 		}
@@ -185,8 +188,8 @@ public:
 	 */
 	void Disable() { device_.Disable(); }
 
-	bool    IsReady() const { return device_.IsReady(); }					// 初始化是否完成
-	AlState State()   const { return device_.State();   }					// 当前 AL 状态
+	bool    IsReady()   const { return device_.IsReady(); }					// 初始化是否完成
+	AlState State()     const { return device_.State();   }					// 当前 AL 状态
 
 	uint32_t Sm2Count() const { return device_.Sm2Count(); }				// 主站写入 SM2 累计次数
 	uint32_t Sm3Count() const { return device_.Sm3Count(); }				// 主站读走 SM3 累计次数
@@ -211,6 +214,8 @@ public:
 		bool up = false;
 		return phys_[port]->LinkUp(*esc_, up) && up;
 	}
+
+	bool IsLinkUp(uint8_t port) const { return port < kPortCount && link_up_[port]; }	// 最近一次轮询到的链路状态
 
 	/**
 	 * @brief 写入待发数据
@@ -254,6 +259,7 @@ private:
 
 	EcatEsc*   esc_ = nullptr;					// ESC 硬件，Init 时绑定
 	EcatPhy*   phys_[kPortCount] = {};			// 各端口 PHY，按真实端口下标，空口为 nullptr
+	bool       link_up_[kPortCount] = {};		// 各端口最近一次轮询到的链路状态
 	uint8_t    phy_count_ = 0;					// 实际挂接的 PHY 数
 	EcatDevice device_  {};						// 协议栈组合根
 	Rx         outputs_ {};						// 主站→从站业务镜像
