@@ -41,7 +41,7 @@ bool Can::Init(const device *dev, const can_filter &filter, can_mode_t ctrl_mode
         return false;
     }
 
-    can_set_state_change_callback(dev_, state_callback, nullptr);
+    can_set_state_change_callback(dev_, state_callback, this);
 
     DUST_LOG_INF("can ready %s filter=%d", dev->name, filter_id_);
     return true;
@@ -104,10 +104,38 @@ void Can::rx_callback(const device *dev, can_frame *frame, void *user_data)
 }
 
 /**
- * @brief CAN 状态变化回调（error passive / bus-off 诊断）
+ * @brief bus-off 恢复（线程侧调用）：无 bus-off 时直接返回
+ * @return true=总线可用（未 bus-off 或已重启成功）
+ */
+bool Can::Recover()
+{
+    if (dev_ == nullptr || !bus_off_) {
+        return dev_ != nullptr;
+    }
+
+    (void)can_stop(dev_);
+
+    if (can_start(dev_) != 0) {
+        DUST_LOG_ERR("can recover fail %s", dev_->name);
+        return false;
+    }
+
+    bus_off_ = false;
+    DUST_LOG_OK("can %s recovered", dev_->name);
+
+    return true;
+}
+
+/**
+ * @brief CAN 状态变化回调（中断上下文，只记录，恢复交给线程）
  */
 void Can::state_callback(const device *dev, can_state state, can_bus_err_cnt err_cnt, void *user_data)
 {
-    (void)user_data;
+    auto *self = static_cast<Can*>(user_data);
+
     DUST_LOG_ERR("can %s state=%d tx_err=%u rx_err=%u", dev->name, state, err_cnt.tx_err_cnt, err_cnt.rx_err_cnt);
+
+    if (self != nullptr && state == CAN_STATE_BUS_OFF) {
+        self->bus_off_ = true;
+    }
 }

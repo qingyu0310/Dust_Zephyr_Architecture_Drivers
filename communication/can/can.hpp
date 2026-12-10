@@ -94,6 +94,7 @@ public:
     void SetTxCallback(TxCallback cb, void *user_data = nullptr);
     void SetRxCallback(RxCallback cb, void *user_data = nullptr);
     bool Send(const can_frame *frame, k_timeout_t timeout = K_FOREVER);
+    bool Recover();                                     // 线程侧调用：bus-off 时 stop + start 重新初始化
 
     const device *Device() const { return dev_; }
 
@@ -109,6 +110,7 @@ private:
 
     const device *dev_{};        		// CAN 设备
     uint32_t filter_id_ = -1;           // 接收过滤器 ID
+    volatile bool bus_off_ = false;     // 状态回调置位，线程侧 Recover 消费
 
     TxCallback tx_cb_      = nullptr;   // 外部 TX 回调
     void*      tx_cb_data_ = nullptr;   // TX 回调用户数据
