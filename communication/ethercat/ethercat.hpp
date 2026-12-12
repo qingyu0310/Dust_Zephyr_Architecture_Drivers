@@ -74,6 +74,7 @@ class EthercatSlave final
 {
 public:
 	using Profile = SlaveProfile<Rx, Tx>;
+	using InputCallback = void (*)(Tx& inputs);			// 映射前更新输入快照，可在中断上下文调用
 
 	EthercatSlave() = default;
 	~EthercatSlave() = default;
@@ -85,9 +86,10 @@ public:
 	 * @brief 初始化协议栈与硬件
 	 * @param esc  ESC 实体，寿命覆盖从站运行期
 	 * @param phys 真实端口与 PHY 实体，按端口下标排列，空口传 nullptr
+	 * @param input_callback 可选，TxPDO 映射前在关中断区调用，只允许读写快照
 	 * @return true=成功
 	 */
-	bool Init(EcatEsc* esc, EcatPhy* const* phys)
+	bool Init(EcatEsc* esc, EcatPhy* const* phys, InputCallback input_callback = nullptr)
 	{
 		if (device_.IsReady() || esc == nullptr) {
 			return true;
@@ -132,6 +134,7 @@ public:
 		}
 
 		// 业务回调与 PHY 全部就绪后才发布 ready 并开中断
+		input_callback_ = input_callback;
 		device_.SetOutputSink (OnOutput,  this);
 		device_.SetInputSource(FillInput, this);
 
@@ -254,9 +257,21 @@ private:
 			return;
 		}
 
-		std::memcpy(data, &static_cast<EthercatSlave*>(context)->inputs_, Profile::kTxBytes);
+		auto* self = static_cast<EthercatSlave*>(context);
+
+		if (self->input_callback_ == nullptr) {
+			std::memcpy(data, &self->inputs_, Profile::kTxBytes);
+			return;
+		}
+
+		// Poll 也可能触发映射，刷新与拷贝期间不能被 PDI 打断。
+		const unsigned int key = irq_lock();
+		self->input_callback_(self->inputs_);
+		std::memcpy(data, &self->inputs_, Profile::kTxBytes);
+		irq_unlock(key);
 	}
 
+	InputCallback input_callback_ = nullptr;	// 映射前刷新业务输入
 	EcatEsc*   esc_ = nullptr;					// ESC 硬件，Init 时绑定
 	EcatPhy*   phys_[kPortCount] = {};			// 各端口 PHY，按真实端口下标，空口为 nullptr
 	bool       link_up_[kPortCount] = {};		// 各端口最近一次轮询到的链路状态
