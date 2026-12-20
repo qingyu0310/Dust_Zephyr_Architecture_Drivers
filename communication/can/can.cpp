@@ -74,7 +74,12 @@ bool Can::Send(const can_frame *frame, k_timeout_t timeout)
     if (dev_ == nullptr) return false;
     int ret = can_send(dev_, frame, timeout, tx_callback, this);
     if (ret != 0) {
-        DUST_LOG_ERR("can_send ret=%d id=0x%x", ret, static_cast<unsigned>(frame->id));
+        constexpr uint32_t kTxLogIntervalMs = 10000;
+        const uint32_t now_ms = k_uptime_get_32();
+        if ((now_ms - last_tx_log_ms_) >= kTxLogIntervalMs) {
+            last_tx_log_ms_ = now_ms;
+            DUST_LOG_ERR("can_send ret=%d id=0x%x", ret, static_cast<unsigned>(frame->id));
+        }
     }
     return ret == 0;
 }

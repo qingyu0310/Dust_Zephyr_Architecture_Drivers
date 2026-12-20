@@ -112,6 +112,7 @@ private:
     uint32_t filter_id_ = -1;           // 接收过滤器 ID
     volatile bool bus_off_ = false;     // 状态回调置位，线程侧 Recover 消费
     uint32_t last_state_log_ms_ = 0;    // 状态错误日志限频时间戳
+    uint32_t last_tx_log_ms_    = 0;    // 发送错误日志限频时间戳
     can_state last_logged_state_ = CAN_STATE_ERROR_ACTIVE; // 上次打印的 CAN 状态
 
     TxCallback tx_cb_      = nullptr;   // 外部 TX 回调
