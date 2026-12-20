@@ -133,7 +133,22 @@ void Can::state_callback(const device *dev, can_state state, can_bus_err_cnt err
 {
     auto *self = static_cast<Can*>(user_data);
 
-    DUST_LOG_ERR("can %s state=%d tx_err=%u rx_err=%u", dev->name, state, err_cnt.tx_err_cnt, err_cnt.rx_err_cnt);
+    constexpr uint32_t kStateLogIntervalMs = 10000;
+    const uint32_t now_ms = k_uptime_get_32();
+    bool should_log = true;
+    if (self != nullptr) {
+        const bool state_changed = (state != self->last_logged_state_);
+        if (!state_changed && (now_ms - self->last_state_log_ms_) < kStateLogIntervalMs) {
+            should_log = false;
+        } else {
+            self->last_logged_state_ = state;
+            self->last_state_log_ms_ = now_ms;
+        }
+    }
+
+    if (should_log) {
+        DUST_LOG_ERR("can %s state=%d tx_err=%u rx_err=%u", dev->name, state, err_cnt.tx_err_cnt, err_cnt.rx_err_cnt);
+    }
 
     if (self != nullptr && state == CAN_STATE_BUS_OFF) {
         self->bus_off_ = true;
