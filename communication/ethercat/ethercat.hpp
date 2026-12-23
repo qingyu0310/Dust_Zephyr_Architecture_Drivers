@@ -74,7 +74,8 @@ class EthercatSlave final
 {
 public:
 	using Profile = SlaveProfile<Rx, Tx>;
-	using InputCallback = void (*)(Tx& inputs);			// 映射前更新输入快照，可在中断上下文调用
+	using InputCallback  = void (*)(Tx& inputs);			// 映射前更新输入快照，可在中断上下文调用
+	using OutputCallback = void (*)();						// SM2 输出到达回调（PDI ISR 上下文，用于唤醒线程）
 
 	EthercatSlave() = default;
 	~EthercatSlave() = default;
@@ -89,7 +90,7 @@ public:
 	 * @param input_callback 可选，TxPDO 映射前在关中断区调用，只允许读写快照
 	 * @return true=成功
 	 */
-	bool Init(EcatEsc* esc, EcatPhy* const* phys, InputCallback input_callback = nullptr)
+	bool Init(EcatEsc* esc, EcatPhy* const* phys, InputCallback input_callback = nullptr, OutputCallback output_callback = nullptr)
 	{
 		if (device_.IsReady() || esc == nullptr) {
 			return true;
@@ -134,7 +135,8 @@ public:
 		}
 
 		// 业务回调与 PHY 全部就绪后才发布 ready 并开中断
-		input_callback_ = input_callback;
+		input_callback_  = input_callback;
+		output_callback_ = output_callback;
 		device_.SetOutputSink (OnOutput,  this);
 		device_.SetInputSource(FillInput, this);
 
@@ -242,7 +244,12 @@ private:
 			return;
 		}
 
-		std::memcpy(&static_cast<EthercatSlave*>(context)->outputs_, data, Profile::kRxBytes);
+		auto* self = static_cast<EthercatSlave*>(context);
+		std::memcpy(&self->outputs_, data, Profile::kRxBytes);
+
+		if (self->output_callback_ != nullptr) {
+			self->output_callback_();
+		}
 	}
 
 	/**
@@ -271,7 +278,8 @@ private:
 		irq_unlock(key);
 	}
 
-	InputCallback input_callback_ = nullptr;	// 映射前刷新业务输入
+	InputCallback  input_callback_  = nullptr;	// 映射前刷新业务输入
+	OutputCallback output_callback_ = nullptr;	// SM2 输出到达后唤醒业务线程
 	EcatEsc*   esc_ = nullptr;					// ESC 硬件，Init 时绑定
 	EcatPhy*   phys_[kPortCount] = {};			// 各端口 PHY，按真实端口下标，空口为 nullptr
 	bool       link_up_[kPortCount] = {};		// 各端口最近一次轮询到的链路状态
