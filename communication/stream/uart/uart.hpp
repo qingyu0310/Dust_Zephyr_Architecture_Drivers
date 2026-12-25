@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file uart.hpp
  * @author qingyu
  * @brief UART DMA 驱动 - 双缓冲 DMA + Stream 接口
@@ -89,14 +89,13 @@ public:
 private:
     static constexpr uint16_t kMaxBufSize = 256;    // 缓冲区最大值
 
-    uint8_t  dma_buf_[2][kMaxBufSize] {};           // 硬件 DMA 双缓冲
+    uint8_t* dma_buf_[2] {};                        // 硬件 DMA 双缓冲（由 AHB_SRAM 非缓存池分配）
     uint8_t  cur_buf_ = 0;                          // 当前提交给硬件的 DMA buffer 索引
     bool     buf_free_[2] = {true, true};   // DMA buffer 空闲状态跟踪
 
     BipBuffer<kMaxBufSize * 2> rx_bip_ {};          // 软件缓冲队列
 
-    uint8_t  tx_data_[kMaxBufSize] {};              // 发送缓冲
-    uint8_t* tx_buf_ = tx_data_;                    // 指向发送缓冲
+    uint8_t* tx_buf_ = nullptr;                     // 指向非缓存发送缓冲
     atomic_t tx_busy_ = ATOMIC_INIT(0);
 
     const device* dev_ = nullptr;

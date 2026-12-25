@@ -134,6 +134,15 @@ l_tx_done:
  * @param cfg 配置（线参数、回调、超时）
  * @return true 初始化成功
  */
+namespace {
+constexpr uint8_t kUartDmaPoolCount = 4;
+#if defined(CONFIG_SOC_FAMILY_HPM)
+__attribute__((section("AHB_SRAM"), aligned(32)))
+#endif
+uint8_t g_uart_dma_pool[kUartDmaPoolCount][3][256];
+uint8_t g_uart_dma_pool_used = 0;
+} // namespace
+
 bool UartDma::Init(const struct device* dev, const Config& cfg)
 {
     dev_    = dev;
@@ -143,6 +152,21 @@ bool UartDma::Init(const struct device* dev, const Config& cfg)
     if (!device_is_ready(dev_)) {
         DUST_LOG_ERR("device not ready %s", dev->name);
         return false;
+    }
+
+    if (dma_buf_[0] == nullptr) {
+        const unsigned int key = irq_lock();
+        if (g_uart_dma_pool_used < kUartDmaPoolCount) {
+            const uint8_t idx = g_uart_dma_pool_used++;
+            irq_unlock(key);
+            dma_buf_[0] = g_uart_dma_pool[idx][0];
+            dma_buf_[1] = g_uart_dma_pool[idx][1];
+            tx_buf_     = g_uart_dma_pool[idx][2];
+        } else {
+            irq_unlock(key);
+            DUST_LOG_ERR("uart dma pool exhausted %s", dev->name);
+            return false;
+        }
     }
 
     int ret = uart_callback_set(dev_, uart_dma_callback, this);
