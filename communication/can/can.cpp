@@ -99,6 +99,7 @@ void Can::tx_callback(const device *dev, int error, void *user_data)
 /**
  * @brief CAN RX 回调（转进外部用户回调）
  */
+__attribute__((section(".isr")))
 void Can::rx_callback(const device *dev, can_frame *frame, void *user_data)
 {
     (void)dev;
