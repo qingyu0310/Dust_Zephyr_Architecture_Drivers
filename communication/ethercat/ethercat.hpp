@@ -76,6 +76,7 @@ public:
 	using Profile = SlaveProfile<Rx, Tx>;
 	using InputCallback  = void (*)(Tx& inputs);			// 映射前更新输入快照，可在中断上下文调用
 	using OutputCallback = void (*)();						// SM2 输出到达回调（PDI ISR 上下文，用于唤醒线程）
+	using Sync0Callback  = void (*)();						// DC SYNC0 脉冲回调（ISR 上下文，用于锁相唤醒线程）
 
 	EthercatSlave() = default;
 	~EthercatSlave() = default;
@@ -90,7 +91,7 @@ public:
 	 * @param input_callback 可选，TxPDO 映射前在关中断区调用，只允许读写快照
 	 * @return true=成功
 	 */
-	bool Init(EcatEsc* esc, EcatPhy* const* phys, InputCallback input_callback = nullptr, OutputCallback output_callback = nullptr)
+	bool Init(EcatEsc* esc, EcatPhy* const* phys, InputCallback input_callback = nullptr, OutputCallback output_callback = nullptr, Sync0Callback sync0_callback = nullptr)
 	{
 		if (device_.IsReady() || esc == nullptr) {
 			return true;
@@ -137,8 +138,10 @@ public:
 		// 业务回调与 PHY 全部就绪后才发布 ready 并开中断
 		input_callback_  = input_callback;
 		output_callback_ = output_callback;
-		device_.SetOutputSink (OnOutput,  this);
-		device_.SetInputSource(FillInput, this);
+		sync0_callback_  = sync0_callback;
+		device_.SetOutputSink   (OnOutput,  this);
+		device_.SetInputSource  (FillInput, this);
+		device_.SetSync0Callback(OnSync0,   this);
 
 		if (!device_.Start()) {
 			device_.Disable();
@@ -228,6 +231,17 @@ public:
 	 */
 	void SetInputs(const Tx& inputs) { inputs_ = inputs; }
 
+	bool IsDcActive() const { return device_.IsDcActive(); }		// 当前是否处于 DC 同步模式
+	uint32_t ReadEsc32(uint16_t addr) const
+	{
+		if (esc_ == nullptr) {
+			return 0U;
+		}
+		uint8_t b[4] {};
+		esc_->Read(addr, b, sizeof(b));
+		return static_cast<uint32_t>(b[0]) | (static_cast<uint32_t>(b[1]) << 8) |
+		       (static_cast<uint32_t>(b[2]) << 16) | (static_cast<uint32_t>(b[3]) << 24);
+	}
 	bool RequestFaultReport() { return device_.RequestFaultReport(); }		// 输出保存的首次故障
 	void ClearFaultReport()   { device_.ClearFaultReport(); 		 }		// 清除保存现场，允许保存下一次故障
 
@@ -278,8 +292,17 @@ private:
 		irq_unlock(key);
 	}
 
+	static void OnSync0(void* context)
+	{
+		auto* self = static_cast<EthercatSlave*>(context);
+		if (self->sync0_callback_ != nullptr) {
+			self->sync0_callback_();
+		}
+	}
+
 	InputCallback  input_callback_  = nullptr;	// 映射前刷新业务输入
 	OutputCallback output_callback_ = nullptr;	// SM2 输出到达后唤醒业务线程
+	Sync0Callback  sync0_callback_  = nullptr;	// DC SYNC0 脉冲回调
 	EcatEsc*   esc_ = nullptr;					// ESC 硬件，Init 时绑定
 	EcatPhy*   phys_[kPortCount] = {};			// 各端口 PHY，按真实端口下标，空口为 nullptr
 	bool       link_up_[kPortCount] = {};		// 各端口最近一次轮询到的链路状态
